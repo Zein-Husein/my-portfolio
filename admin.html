@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>لوحة التحكم — البورتفوليو</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media=\'all\'">
 <style>
   :root{
     --bg:#F5F3EE;
@@ -505,6 +505,19 @@
 <script>
 const STORAGE_KEY = 'portfolio_data_v1';
 
+// ===== مسارات الصور: تُحمَّل من نفس نطاق الموقع بدل raw.githubusercontent =====
+const RAW_BASE = 'https://raw.githubusercontent.com/Zein-Husein/my-portfolio/main/';
+function localSrc(url){
+  return String(url || '').replace(/^https:\/\/raw\.githubusercontent\.com\/Zein-Husein\/my-portfolio\/(?:refs\/heads\/)?main\//i, '');
+}
+// احتياط: إذا لم تُنشر الصورة على الموقع بعد، نجرّب رابط GitHub المباشر مرة واحدة
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if(img.tagName !== 'IMG') return;
+  const src = img.getAttribute('src') || '';
+  if(src.startsWith('images/')) img.src = RAW_BASE + src;
+}, true);
+
 function getData(){
   const raw = localStorage.getItem(STORAGE_KEY);
   if(raw) return JSON.parse(raw);
@@ -946,6 +959,12 @@ async function publishToGitHub(){
     }
 
     const data = getData();
+    // تحويل روابط الصور القديمة إلى مسارات داخل الموقع
+    if(data.profile && data.profile.avatar) data.profile.avatar = localSrc(data.profile.avatar);
+    (data.projects || []).forEach(p => { if(p.image) p.image = localSrc(p.image); });
+    setData(data);
+    document.getElementById('p-avatar').value = localSrc(document.getElementById('p-avatar').value);
+    document.getElementById('pr-image').value = localSrc(document.getElementById('pr-image').value);
     const content = JSON.stringify(data, null, 2);
     const encodedContent = b64EncodeUnicode(content);
 
@@ -1002,7 +1021,7 @@ function showImagePreview(url, imgId, boxId){
   const box = document.getElementById(boxId);
   const img = document.getElementById(imgId);
   if(url){
-    img.src = url;
+    img.src = localSrc(url);
     box.style.display = 'flex';
   } else {
     box.style.display = 'none';
@@ -1035,7 +1054,10 @@ function compressImage(file, maxDim = 1000, quality = 0.75){
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
-        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff'; // حتى لا تصبح خلفية PNG الشفافة سوداء
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
         canvas.toBlob(
           (blob) => blob ? resolve(blob) : reject(new Error('فشل ضغط الصورة')),
           'image/jpeg',
@@ -1081,7 +1103,8 @@ async function handleImageUpload(inputEl, hiddenId, previewImgId){
   previewImg.style.opacity = '0.5';
 
   try{
-    const compressedBlob = await compressImage(file);
+    // الصورة الشخصية تُعرض صغيرة فيكفيها 400px
+    const compressedBlob = await compressImage(file, hiddenId === 'p-avatar' ? 400 : 1000);
     const base64Content = await blobToBase64(compressedBlob);
 
     const safeName = file.name.replace(/[^a-zA-Z0-9.]/g, '-').toLowerCase();
@@ -1106,13 +1129,9 @@ async function handleImageUpload(inputEl, hiddenId, previewImgId){
       throw new Error(errBody.message || `فشل رفع الصورة (${putRes.status})`);
     }
 
-    const resData = await putRes.json();
-    const rawUrl = resData.content && resData.content.download_url
-      ? resData.content.download_url
-      : `https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/main/${path}`;
-
-    document.getElementById(hiddenId).value = rawUrl;
-    previewImg.src = rawUrl;
+    document.getElementById(hiddenId).value = path;
+    // معاينة فورية من الجهاز، لأن نشر الصورة على الموقع يستغرق دقيقة
+    previewImg.src = 'data:image/jpeg;base64,' + base64Content;
     previewImg.style.opacity = '1';
   } catch(err){
     let friendly = err.message || 'حدث خطأ غير متوقع';

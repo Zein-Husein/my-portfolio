@@ -5,7 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PORTFOLIO</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Noto+Kufi+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script>
+// يبدأ جلب البيانات فوراً أثناء قراءة الصفحة
+window.dataRequest = fetch('data.json', { cache:'no-cache' });
+window.dataRequest.catch(() => {});
+</script>
+<style>body.loading .wrap{visibility:hidden;}</style>
 <style>
   :root{
     --bg:#EDE7D9;
@@ -429,7 +435,7 @@
   }
 </style>
 </head>
-<body class="theme-1" id="page-body">
+<body class="theme-1 loading" id="page-body">
   <div id="progress-bar"></div>
   <div id="bg-parallax"></div>
   <div class="wrap">
@@ -451,17 +457,79 @@
   </div>
 
 <script>
-async function loadData(){
+// ===== مسارات الصور: تُحمَّل من نفس نطاق الموقع بدل raw.githubusercontent =====
+const RAW_BASE = 'https://raw.githubusercontent.com/Zein-Husein/my-portfolio/main/';
+function localSrc(url){
+  return String(url || '').replace(/^https:\/\/raw\.githubusercontent\.com\/Zein-Husein\/my-portfolio\/(?:refs\/heads\/)?main\//i, '');
+}
+// احتياط: إذا لم تُنشر الصورة على الموقع بعد، نجرّب رابط GitHub المباشر مرة واحدة
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if(img.tagName !== 'IMG') return;
+  const src = img.getAttribute('src') || '';
+  if(src.startsWith('images/')) img.src = RAW_BASE + src;
+}, true);
+
+const CACHE_KEY = 'portfolio_cache_v2';
+let shownData = '';
+
+function render(data){
+  applyTheme(data.theme);
+  renderProfile(data.profile);
+  renderProjects(data.projects || []);
+  document.getElementById('page-body').classList.remove('loading');
+}
+
+async function fetchData(){
+  let res;
   try{
-    const res = await fetch('data.json?_=' + Date.now());
-    const data = await res.json();
-    applyTheme(data.theme);
-    renderProfile(data.profile);
-    renderProjects(data.projects || []);
+    res = await window.dataRequest;
+    if(!res.ok) throw new Error(res.status);
+    return await res.json();
   }catch(e){
-    document.getElementById('projects').innerHTML =
-      '<div class="empty">تعذّر تحميل البيانات. تأكد من وجود ملف data.json بجانب هذه الصفحة.</div>';
+    // محاولة ثانية تتجاوز التخزين المؤقت (للشبكات الضعيفة)
+    res = await fetch('data.json?_=' + Date.now(), { cache:'no-store' });
+    if(!res.ok) throw new Error(res.status);
+    return await res.json();
   }
+}
+
+async function loadData(){
+  // زيارة سابقة: نعرض النسخة المحفوظة فوراً ثم نحدّثها إن تغيّرت
+  try{
+    const cached = localStorage.getItem(CACHE_KEY);
+    if(cached){ render(JSON.parse(cached)); shownData = cached; }
+  }catch(e){}
+
+  try{
+    const data = await fetchData();
+    const text = JSON.stringify(data);
+    if(text !== shownData){ render(data); shownData = text; }
+    try{ localStorage.setItem(CACHE_KEY, text); }catch(e){}
+  }catch(e){
+    if(!shownData){
+      document.getElementById('page-body').classList.remove('loading');
+      document.getElementById('projects').innerHTML =
+        '<div class="empty">تعذّر تحميل البيانات. تحقق من اتصالك ثم أعد تحميل الصفحة.</div>';
+    }
+  }
+}
+
+const FONTS = {
+  kufi: 'family=Noto+Kufi+Arabic:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700',
+  plex: 'family=IBM+Plex+Sans+Arabic:wght@400;500;600;700',
+  tajawal: 'family=Tajawal:wght@400;500;700'
+};
+const THEME_FONT = { 1:'kufi', 3:'tajawal', 5:'kufi', 7:'tajawal', 9:'kufi' };
+
+function loadFont(templateNum){
+  const key = THEME_FONT[templateNum] || 'plex';
+  if(document.getElementById('font-' + key)) return;
+  const link = document.createElement('link');
+  link.id = 'font-' + key;
+  link.rel = 'stylesheet';
+  link.href = 'https://fonts.googleapis.com/css2?' + FONTS[key] + '&display=swap';
+  document.head.appendChild(link);
 }
 
 function applyTheme(theme){
@@ -469,6 +537,7 @@ function applyTheme(theme){
   const templateNum = (theme && theme.template) ? theme.template : 1;
   for(let i = 1; i <= 10; i++){ body.classList.remove('theme-' + i); }
   body.classList.add('theme-' + templateNum);
+  loadFont(templateNum);
 
   const colors = (theme && theme.colors) ? theme.colors : {};
   const root = document.documentElement;
@@ -518,7 +587,7 @@ function renderProfile(p){
   if(!p) return;
   const header = document.getElementById('profile-header');
   let html = '';
-  if(p.avatar) html += `<img class="avatar intro-avatar" src="${escapeAttr(p.avatar)}" alt="">`;
+  if(p.avatar) html += `<img class="avatar intro-avatar" src="${escapeAttr(localSrc(p.avatar))}" width="76" height="76" fetchpriority="high" alt="">`;
   html += `<h1 class="intro-el d1">${escapeHtml(p.name || 'اسمك هنا')}</h1>`;
   if(p.title) html += `<div class="role intro-el d2">${escapeHtml(p.title)}</div>`;
   if(p.bio) html += `<p class="bio intro-el d3">${escapeHtml(p.bio)}</p>`;
@@ -551,7 +620,7 @@ function renderProjects(list){
       <h3 class="project-title">
         ${escapeHtml(pr.title)}
       </h3>
-      ${pr.image ? `<img class="project-img" src="${escapeAttr(pr.image)}" alt="">` : ''}
+      ${pr.image ? `<img class="project-img" src="${escapeAttr(localSrc(pr.image))}" loading="${i ? 'lazy' : 'eager'}" decoding="async" alt="">` : ''}
       ${pr.description ? `<p class="project-desc">${escapeHtml(pr.description)}</p>` : ''}
       ${pr.link ? `<div class="project-meta"><a class="project-link" href="${escapeAttr(pr.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">فتح الرابط ←</a></div>` : ''}
     </div>
@@ -568,7 +637,7 @@ function openProjectModal(index){
 
   const img = document.getElementById('modal-img');
   if(pr.image){
-    img.src = pr.image;
+    img.src = localSrc(pr.image);
     img.style.display = 'block';
   } else {
     img.style.display = 'none';
@@ -603,6 +672,9 @@ document.addEventListener('keydown', (e) => {
   if(e.key === 'Escape') closeProjectModal();
 });
 
+let scrollHandler = null;
+let scrollQueued = false;
+
 function initScrollParallax(){
   const progressBar = document.getElementById('progress-bar');
   const parallaxBg = document.getElementById('bg-parallax');
@@ -636,7 +708,13 @@ function initScrollParallax(){
     });
   }
 
-  window.addEventListener('scroll', onScroll, { passive:true });
+  if(scrollHandler) window.removeEventListener('scroll', scrollHandler);
+  scrollHandler = () => {
+    if(scrollQueued) return;
+    scrollQueued = true;
+    requestAnimationFrame(() => { scrollQueued = false; onScroll(); });
+  };
+  window.addEventListener('scroll', scrollHandler, { passive:true });
   onScroll();
 }
 
